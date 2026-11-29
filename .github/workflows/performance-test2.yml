@@ -1,10 +1,10 @@
+
 name: AWS QA Performance Testing
 
 on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -46,20 +46,29 @@ jobs:
             exit 1
           }
 
-          test -f performance-test/load-test.yml
-          test -f performance-test/homepage.jmx
+          test -f performance-test/load-test2.yml || {
+            echo "ERROR: load-test2.yml not found"
+            exit 1
+          }
+
+          test -f performance-test/homepage2.jmx || {
+            echo "ERROR: homepage2.jmx not found"
+            exit 1
+          }
 
           test -x "$HOME/taurus-venv/bin/bzt" || {
             echo "ERROR: Taurus not found on EC2"
             exit 1
           }
 
+          command -v java
           java -version
+
           "$HOME/taurus-venv/bin/bzt" --help >/dev/null
 
           echo "EC2 environment validation passed!"
 
-      # 3. Verify BlazeMeter API authentication
+      # 3. Verify BlazeMeter authentication
       - name: Verify BlazeMeter Authentication
         shell: bash
         env:
@@ -70,25 +79,34 @@ jobs:
 
           echo "Testing BlazeMeter authentication..."
 
-          test -n "${BLAZEMETER_API_KEY_ID:-}"
-          test -n "${BLAZEMETER_API_KEY_SECRET:-}"
+          test -n "${BLAZEMETER_API_KEY_ID:-}" || {
+            echo "ERROR: BlazeMeter API key ID is missing"
+            exit 1
+          }
+
+          test -n "${BLAZEMETER_API_KEY_SECRET:-}" || {
+            echo "ERROR: BlazeMeter API key secret is missing"
+            exit 1
+          }
 
           HTTP_CODE=$(curl -sS \
+            --connect-timeout 15 \
+            --max-time 30 \
             -o /dev/null \
             -w "%{http_code}" \
             --user "${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}" \
             https://a.blazemeter.com/api/v4/accounts)
 
-          echo "HTTP status: $HTTP_CODE"
+          echo "BlazeMeter HTTP status: $HTTP_CODE"
 
           if [[ "$HTTP_CODE" != "200" ]]; then
-            echo "ERROR: BlazeMeter authentication failed."
+            echo "ERROR: BlazeMeter authentication failed"
             exit 1
           fi
 
           echo "BlazeMeter authentication successful!"
 
-      # 4. Execute JMeter performance test on AWS EC2
+      # 4. Execute Taurus / JMeter performance test
       - name: Run BlazeMeter Performance Test
         working-directory: performance-test
         shell: bash
@@ -99,19 +117,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Running performance test on AWS EC2..."
+          echo "Starting AWS QA performance test..."
 
+          test -n "${QA_HOST:-}"
           test -n "${BLAZEMETER_API_KEY_ID:-}"
           test -n "${BLAZEMETER_API_KEY_SECRET:-}"
 
-          BLAZEMETER_TOKEN="${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}"
+          export BLAZEMETER_TOKEN="${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}"
 
           echo "::add-mask::$BLAZEMETER_TOKEN"
 
-          "$HOME/taurus-venv/bin/bzt" load-test2.yml \
-            -o "modules.cloud.token=${BLAZEMETER_TOKEN}"
+          mkdir -p artifacts
 
-          echo "Performance test completed!"
+          "$HOME/taurus-venv/bin/bzt" load-test2.yml
+
+          echo "Performance test completed successfully!"
 
       # 5. Upload performance results
       - name: Upload Performance Results
@@ -119,6 +139,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aws-qa-performance-results
-          path: performance-test/artifacts/**
+          path: performance-test/artifacts/
           if-no-files-found: warn
           retention-days: 30
