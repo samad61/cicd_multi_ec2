@@ -1,36 +1,124 @@
-# This is a basic workflow to help you get started with Actions
+name: AWS QA Performance Testing
 
-name: CI
-
-# Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+    branches:
+      - main
 
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-qa-performance
+  cancel-in-progress: false
+
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
-    runs-on: ubuntu-latest
+  performance-test:
+    name: JMeter Performance Test2
+    runs-on: [self-hosted, linux, x64]
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
+    environment:
+      name: qa-performance
+
+    timeout-minutes: 45
+
+    env:
+      QA_HOST: ${{ vars.QA_HOST }}
+
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
 
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
+      # 1. Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      # 2. Validate EC2 prerequisites
+      - name: Validate EC2 Environment
+        shell: bash
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          set -euo pipefail
+
+          echo "Checking EC2 environment..."
+
+          test -n "${QA_HOST:-}" || {
+            echo "ERROR: QA_HOST is missing"
+            exit 1
+          }
+
+          test -f performance-test/load-test.yml
+          test -f performance-test/homepage.jmx
+
+          test -x "$HOME/taurus-venv/bin/bzt" || {
+            echo "ERROR: Taurus not found on EC2"
+            exit 1
+          }
+
+          java -version
+          "$HOME/taurus-venv/bin/bzt" --help >/dev/null
+
+          echo "EC2 environment validation passed!"
+
+      # 3. Verify BlazeMeter API authentication
+      - name: Verify BlazeMeter Authentication
+        shell: bash
+        env:
+          BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
+          BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+
+          echo "Testing BlazeMeter authentication..."
+
+          test -n "${BLAZEMETER_API_KEY_ID:-}"
+          test -n "${BLAZEMETER_API_KEY_SECRET:-}"
+
+          HTTP_CODE=$(curl -sS \
+            -o /dev/null \
+            -w "%{http_code}" \
+            --user "${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}" \
+            https://a.blazemeter.com/api/v4/accounts)
+
+          echo "HTTP status: $HTTP_CODE"
+
+          if [[ "$HTTP_CODE" != "200" ]]; then
+            echo "ERROR: BlazeMeter authentication failed."
+            exit 1
+          fi
+
+          echo "BlazeMeter authentication successful!"
+
+      # 4. Execute JMeter performance test on AWS EC2
+      - name: Run BlazeMeter Performance Test
+        working-directory: performance-test
+        shell: bash
+        env:
+          QA_HOST: ${{ vars.QA_HOST }}
+          BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
+          BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+
+          echo "Running performance test on AWS EC2..."
+
+          test -n "${BLAZEMETER_API_KEY_ID:-}"
+          test -n "${BLAZEMETER_API_KEY_SECRET:-}"
+
+          BLAZEMETER_TOKEN="${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}"
+
+          echo "::add-mask::$BLAZEMETER_TOKEN"
+
+          "$HOME/taurus-venv/bin/bzt" load-test2.yml \
+            -o "modules.cloud.token=${BLAZEMETER_TOKEN}"
+
+          echo "Performance test completed!"
+
+      # 5. Upload performance results
+      - name: Upload Performance Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-qa-performance-results
+          path: performance-test/artifacts/**
+          if-no-files-found: warn
+          retention-days: 30
