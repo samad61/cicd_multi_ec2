@@ -13,7 +13,7 @@ execution:
 # JMeter test scenario
 scenarios:
   homepage:
-    script: homepage.jmx
+    script: homepage2.jmx
 
 # BlazeMeter Cloud configuration
 modules:
