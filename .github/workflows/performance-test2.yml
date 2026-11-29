@@ -8,7 +8,6 @@ on:
 
   workflow_dispatch:
 
-# GitHub permissions
 permissions:
   contents: read
 
@@ -35,16 +34,16 @@ jobs:
 
     steps:
 
-      # ==================================================
+      # ==========================================
       # 1. Checkout repository
-      # ==================================================
+      # ==========================================
 
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # ==================================================
-      # 2. Validate AWS EC2 environment
-      # ==================================================
+      # ==========================================
+      # 2. Validate EC2 environment
+      # ==========================================
 
       - name: Validate EC2 Environment
         shell: bash
@@ -89,18 +88,17 @@ jobs:
 
           java -version
 
-          # Validate Taurus
+          # Validate Taurus executable
           "$HOME/taurus-venv/bin/bzt" --help >/dev/null
 
           echo "EC2 environment validation successful!"
 
-      # ==================================================
-      # 3. Verify BlazeMeter API authentication
-      # ==================================================
+      # ==========================================
+      # 3. Verify BlazeMeter authentication
+      # ==========================================
 
       - name: Verify BlazeMeter Authentication
         shell: bash
-
         env:
           BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
           BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
@@ -112,7 +110,7 @@ jobs:
           echo "Verifying BlazeMeter Authentication"
           echo "======================================"
 
-          # Validate API credentials
+          # Validate credentials
           if [[ -z "${BLAZEMETER_API_KEY_ID:-}" ]]; then
             echo "ERROR: BlazeMeter API Key ID is missing."
             exit 1
@@ -127,7 +125,7 @@ jobs:
           echo "::add-mask::$BLAZEMETER_API_KEY_ID"
           echo "::add-mask::$BLAZEMETER_API_KEY_SECRET"
 
-          # Authenticate with BlazeMeter
+          # Verify BlazeMeter API authentication
           HTTP_CODE=$(curl -sS \
             --connect-timeout 15 \
             --max-time 30 \
@@ -146,14 +144,12 @@ jobs:
 
           echo "BlazeMeter authentication successful!"
 
-      # ==================================================
+      # ==========================================
       # 4. Execute Taurus / JMeter performance test
-      # ==================================================
+      # ==========================================
 
       - name: Run BlazeMeter Performance Test
-
         working-directory: performance-test
-
         shell: bash
 
         env:
@@ -190,7 +186,7 @@ jobs:
           # Create BlazeMeter token
           export BLAZEMETER_TOKEN="${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}"
 
-          # Mask sensitive token
+          # Mask sensitive credentials
           echo "::add-mask::$BLAZEMETER_TOKEN"
 
           # Validate Taurus
@@ -199,12 +195,13 @@ jobs:
             exit 1
           fi
 
-          # Validate configuration files
+          # Validate Taurus configuration
           if [[ ! -f "load-test2.yml" ]]; then
             echo "ERROR: load-test2.yml not found."
             exit 1
           fi
 
+          # Validate JMeter test plan
           if [[ ! -f "homepage2.jmx" ]]; then
             echo "ERROR: homepage2.jmx not found."
             exit 1
@@ -214,30 +211,26 @@ jobs:
           mkdir -p artifacts
 
           echo "All prerequisites passed."
-          echo "Launching Taurus..."
+          echo "Launching Taurus performance test..."
 
-          # Execute BlazeMeter Cloud performance test
-          "$HOME/taurus-venv/bin/bzt" load-test2.yml
+          # Explicitly pass BlazeMeter token to Taurus
+          "$HOME/taurus-venv/bin/bzt" load-test2.yml \
+            -o "modules.cloud.token=${BLAZEMETER_TOKEN}"
 
           echo "======================================"
           echo "Performance test completed successfully!"
           echo "======================================"
 
-      # ==================================================
+      # ==========================================
       # 5. Upload performance test results
-      # ==================================================
+      # ==========================================
 
       - name: Upload Performance Results
-
         if: always()
-
         uses: actions/upload-artifact@v4
 
         with:
           name: aws-qa-performance-results
-
           path: performance-test/artifacts/
-
           if-no-files-found: warn
-
           retention-days: 30
