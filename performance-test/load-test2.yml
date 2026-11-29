@@ -1,8 +1,9 @@
+
 ---
 # BlazeMeter Cloud provisioning
 provisioning: cloud
 
-# JMeter test execution
+# JMeter execution
 execution:
   - executor: jmeter
     scenario: homepage
@@ -35,13 +36,13 @@ reporting:
 
   - module: passfail
     criteria:
-    - p90 of Step-01>125ms, continue as failed
-    - p90 of Step-02>125ms, continue as failed
-    - p90 of Step-03>125ms, continue as failed
-    - fail of Step-01>1%, continue as failed
-    - fail of Step-02>1%, continue as failed
-    - fail of Step-03>1%, continue as failed
-    
+      - p90 of Step-01>125ms, continue as failed
+      - p90 of Step-02>125ms, continue as failed
+      - p90 of Step-03>125ms, continue as failed
+      - fail of Step-01>1%, continue as failed
+      - fail of Step-02>1%, continue as failed
+      - fail of Step-03>1%, continue as failed
+
 # Results directory
 settings:
   artifacts-dir: artifacts
