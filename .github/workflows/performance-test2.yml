@@ -1,4 +1,3 @@
-
 name: AWS QA Performance Testing
 
 on:
@@ -29,9 +28,6 @@ jobs:
 
     timeout-minutes: 45
 
-    env:
-      QA_HOST: ${{ vars.QA_HOST }}
-
     steps:
 
       # ==========================================
@@ -53,14 +49,6 @@ jobs:
           echo "======================================"
           echo "Validating AWS EC2 Environment"
           echo "======================================"
-
-          # Validate QA_HOST
-          if [[ -z "${QA_HOST:-}" ]]; then
-            echo "ERROR: QA_HOST is missing."
-            exit 1
-          fi
-
-          echo "QA_HOST configuration found."
 
           # Validate Taurus configuration
           if [[ ! -f "performance-test/load-test2.yml" ]]; then
@@ -153,7 +141,6 @@ jobs:
         shell: bash
 
         env:
-          QA_HOST: ${{ vars.QA_HOST }}
           BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
           BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
 
@@ -163,14 +150,6 @@ jobs:
           echo "======================================"
           echo "Starting AWS QA Performance Testing"
           echo "======================================"
-
-          # Validate QA_HOST
-          if [[ -z "${QA_HOST:-}" ]]; then
-            echo "ERROR: QA_HOST is missing."
-            exit 1
-          fi
-
-          echo "QA_HOST configuration found."
 
           # Validate BlazeMeter credentials
           if [[ -z "${BLAZEMETER_API_KEY_ID:-}" ]]; then
