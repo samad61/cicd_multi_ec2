@@ -1,3 +1,4 @@
+
 name: AWS QA Performance Testing
 
 on:
@@ -16,6 +17,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+
+  # ==========================================
+  # 1. PERFORMANCE TEST JOB
+  # ==========================================
+
   performance-test:
     name: JMeter Performance Test2
 
@@ -31,14 +37,14 @@ jobs:
     steps:
 
       # ==========================================
-      # 1. Checkout repository
+      # Checkout repository
       # ==========================================
 
       - name: Checkout Repository
         uses: actions/checkout@v4
 
       # ==========================================
-      # 2. Validate EC2 environment
+      # Validate EC2 environment
       # ==========================================
 
       - name: Validate EC2 Environment
@@ -46,29 +52,23 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "======================================"
           echo "Validating AWS EC2 Environment"
-          echo "======================================"
 
-          # Validate Taurus configuration
           if [[ ! -f "performance-test/load-test2.yml" ]]; then
             echo "ERROR: load-test2.yml not found."
             exit 1
           fi
 
-          # Validate JMeter test plan
           if [[ ! -f "performance-test/homepage2.jmx" ]]; then
             echo "ERROR: homepage2.jmx not found."
             exit 1
           fi
 
-          # Validate Taurus installation
           if [[ ! -x "$HOME/taurus-venv/bin/bzt" ]]; then
             echo "ERROR: Taurus not installed."
             exit 1
           fi
 
-          # Validate Java installation
           if ! command -v java >/dev/null 2>&1; then
             echo "ERROR: Java is not installed."
             exit 1
@@ -76,13 +76,12 @@ jobs:
 
           java -version
 
-          # Validate Taurus executable
           "$HOME/taurus-venv/bin/bzt" --help >/dev/null
 
           echo "EC2 environment validation successful!"
 
       # ==========================================
-      # 3. Verify BlazeMeter authentication
+      # Verify BlazeMeter authentication
       # ==========================================
 
       - name: Verify BlazeMeter Authentication
@@ -94,11 +93,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "======================================"
-          echo "Verifying BlazeMeter Authentication"
-          echo "======================================"
-
-          # Validate credentials
           if [[ -z "${BLAZEMETER_API_KEY_ID:-}" ]]; then
             echo "ERROR: BlazeMeter API Key ID is missing."
             exit 1
@@ -109,11 +103,9 @@ jobs:
             exit 1
           fi
 
-          # Mask credentials
           echo "::add-mask::$BLAZEMETER_API_KEY_ID"
           echo "::add-mask::$BLAZEMETER_API_KEY_SECRET"
 
-          # Verify BlazeMeter API authentication
           HTTP_CODE=$(curl -sS \
             --connect-timeout 15 \
             --max-time 30 \
@@ -126,14 +118,13 @@ jobs:
 
           if [[ "$HTTP_CODE" != "200" ]]; then
             echo "ERROR: BlazeMeter authentication failed."
-            echo "Check your GitHub environment secrets."
             exit 1
           fi
 
           echo "BlazeMeter authentication successful!"
 
       # ==========================================
-      # 4. Execute Taurus / JMeter performance test
+      # Execute Taurus / JMeter performance test
       # ==========================================
 
       - name: Run BlazeMeter Performance Test
@@ -147,11 +138,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "======================================"
           echo "Starting AWS QA Performance Testing"
-          echo "======================================"
 
-          # Validate BlazeMeter credentials
           if [[ -z "${BLAZEMETER_API_KEY_ID:-}" ]]; then
             echo "ERROR: BlazeMeter API Key ID is missing."
             exit 1
@@ -162,46 +150,36 @@ jobs:
             exit 1
           fi
 
-          # Create BlazeMeter token
           export BLAZEMETER_TOKEN="${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}"
 
-          # Mask sensitive credentials
           echo "::add-mask::$BLAZEMETER_TOKEN"
 
-          # Validate Taurus
           if [[ ! -x "$HOME/taurus-venv/bin/bzt" ]]; then
             echo "ERROR: Taurus executable not found."
             exit 1
           fi
 
-          # Validate Taurus configuration
           if [[ ! -f "load-test2.yml" ]]; then
             echo "ERROR: load-test2.yml not found."
             exit 1
           fi
 
-          # Validate JMeter test plan
           if [[ ! -f "homepage2.jmx" ]]; then
             echo "ERROR: homepage2.jmx not found."
             exit 1
           fi
 
-          # Create artifacts directory
           mkdir -p artifacts
 
-          echo "All prerequisites passed."
           echo "Launching Taurus performance test..."
 
-          # Explicitly pass BlazeMeter token to Taurus
           "$HOME/taurus-venv/bin/bzt" load-test2.yml \
             -o "modules.cloud.token=${BLAZEMETER_TOKEN}"
 
-          echo "======================================"
           echo "Performance test completed successfully!"
-          echo "======================================"
 
       # ==========================================
-      # 5. Upload performance test results
+      # Upload performance test results
       # ==========================================
 
       - name: Upload Performance Results
@@ -213,3 +191,131 @@ jobs:
           path: performance-test/artifacts/
           if-no-files-found: warn
           retention-days: 30
+
+
+  # ==========================================
+  # 2. EMAIL NOTIFICATION JOB
+  # ==========================================
+
+  email-notification:
+    name: Send QA Performance Email Report
+
+    needs: [performance-test]
+
+    # Run email notification even if test fails
+    if: always()
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 5
+
+    steps:
+
+      # ==========================================
+      # Send email with performance test status
+      # ==========================================
+
+      - name: Send Performance Test Email
+        shell: bash
+
+        env:
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+
+          PERFORMANCE_STATUS: ${{ needs.performance-test.result }}
+
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          EVENT: ${{ github.event_name }}
+
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+        run: |
+
+          python3 <<'PY'
+
+          import os
+          import smtplib
+          from email.message import EmailMessage
+
+          status = os.environ["PERFORMANCE_STATUS"]
+
+          if status == "success":
+              overall = "SUCCESS"
+          elif status == "cancelled":
+              overall = "CANCELLED"
+          else:
+              overall = "FAILURE"
+
+          repository = os.environ["REPOSITORY"]
+          branch = os.environ["BRANCH"]
+          commit = os.environ["COMMIT"]
+          actor = os.environ["ACTOR"]
+          event = os.environ["EVENT"]
+          run_url = os.environ["RUN_URL"]
+
+          msg = EmailMessage()
+
+          msg["Subject"] = (
+              f"AWS QA Performance Testing - {overall}"
+          )
+
+          msg["From"] = os.environ["EMAIL_FROM"]
+          msg["To"] = os.environ["EMAIL_TO"]
+
+          msg.set_content(f"""
+
+          AWS QA PERFORMANCE TESTING REPORT
+
+          ======================================
+
+          Overall Status: {overall}
+
+          Performance Test Status: {status.upper()}
+
+          ======================================
+
+          Repository: {repository}
+
+          Branch: {branch}
+
+          Commit ID: {commit}
+
+          Triggered By: {actor}
+
+          Trigger Event: {event}
+
+          ======================================
+
+          GitHub Actions Execution Details:
+
+          {run_url}
+
+          ======================================
+
+          Performance test artifacts are available
+          in the GitHub Actions workflow run.
+
+          Regards,
+          DevOps Automation Team
+
+          """)
+
+          with smtplib.SMTP("smtp.gmail.com", 587) as server:
+
+              server.starttls()
+
+              server.login(
+                  os.environ["SMTP_USERNAME"],
+                  os.environ["SMTP_PASSWORD"]
+              )
+
+              server.send_message(msg)
+
+          print("Performance test email sent successfully!")
+
+          PY
